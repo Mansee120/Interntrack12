@@ -111,7 +111,7 @@ interntrack/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/Mansee120/interntrack.git
+git clone https://github.com/Mansee120/Interntrack12.git
 cd interntrack
 ```
 
