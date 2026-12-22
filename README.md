@@ -111,7 +111,7 @@ interntrack/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/<your-username>/interntrack.git
+git clone https://github.com/Mansee120/interntrack.git
 cd interntrack
 ```
 
@@ -228,54 +228,52 @@ Errors always look like:
 | :---: | :---: |
 | ![New application form](docs/screenshots/04-new-application.png) | ![Login on a mobile viewport](docs/screenshots/06-mobile-login.png) |
 
-Demo video: `<add a short demo link here if you record one>`
+The screenshots above were captured from the running app (desktop and mobile widths).
 
 ---
 
 ## AI development experience - using Code0
 
-During this project I used the **Code0 VS Code extension** ([marketplace link](https://marketplace.visualstudio.com/items?itemName=frigga.code0)) as a development assistant. I used it to understand code, speed up boilerplate, debug issues and review my own work - and I verified every suggestion it gave me by reading the code, running the app and running the test suite.
+During this project I used the **Code0 VS Code extension** ([marketplace link](https://marketplace.visualstudio.com/items?itemName=frigga.code0)) as a development assistant: to understand the codebase, review security-sensitive code, find test gaps and evaluate refactors. I treated every answer as a suggestion - each one was checked against the actual code before I trusted it.
 
-> **Note to the author:** replace the placeholders below with your real Code0 sessions. Only document things you actually did with Code0 - you must be able to explain every part of the implementation.
+### 1. Understanding the request flow
 
-### 1. Planning the data model and API surface
+- **Context given to Code0:** trace a `GET /api/applications` request from a React page click to MongoDB and back.
+- **How it helped:** it read the repository files itself and produced a layer-by-layer walkthrough with a file table - Axios client, Express app, `requireAuth`, route, controller, Mongoose model, MongoDB, JSON response.
+- **What I verified independently:** I read `server/src/routes/application.routes.js`, `server/src/middleware/auth.js`, `server/src/controllers/application.controller.js` and `server/src/models/Application.js` myself and confirmed each step; I also checked that the session cookie is `httpOnly` (`auth.controller.js:11`). Its shell commands failed (it used a macOS-style path), so everything it said came from file reads - worth knowing before trusting it.
+- **Outcome:** solidified my own understanding of the architecture; no code changes.
 
-- **Context I gave Code0:** the idea for the app and the features I wanted (auth, per-user applications, statuses, stats).
-- **How it helped:** it suggested separating the `User` and `Application` collections and helped me sketch the REST endpoints.
-- **What I verified independently:** I checked the relations and indexes myself and simplified the schema to only the fields I actually used.
-- **Outcome:** the model and route list in `server/src/models` and `server/src/routes`.
+### 2. Security review of authentication
 
-### 2. Building the authentication flow
+- **Context:** asked Code0 to explain the JWT `httpOnly` cookie flow in `middleware/auth.js` and the auth controller, and to list missing checks.
+- **How it helped:** it traced the cookie lifecycle (set on login/register, sent automatically, verified in `requireAuth`, cleared on logout) and produced a ranked list of 12 issues - no logout revocation, no rate limiting, no `JWT_SECRET` strength check, duplicated 7-day expiry config, missing security headers.
+- **What I verified independently:** I checked every claim against the code - confirmed the real gaps (logout only clears the cookie, `auth.controller.js:46-50`; secret only existence-checked, `index.js:8-11`; expiry duplicated at `auth.controller.js:7,19`), rejected one claim (password rules do exist, `auth.validators.js:6-9`) and pushed back on `sameSite: 'strict'` (the current `'lax'` already blocks cross-site POSTs).
+- **Outcome:** triaged into fix-worthy vs. out-of-scope; the accepted items are documented in *Known limitations*.
 
-- **Context:** I asked Code0 to help implement cookie-based JWT auth with bcrypt hashing.
-- **How it helped:** `[describe what it generated or explained - e.g. the middleware skeleton for requireAuth]`
-- **What I verified independently:** `[e.g. tested 401 cases with Postman/curl, confirmed the cookie is httpOnly, wrote integration tests for register/login/logout]`
-- **Outcome:** `[what changed in the final code]`
+### 3. Finding test coverage gaps
 
-### 3. Debugging a failing test / bug
+- **Context:** asked Code0 to read `server/tests/` and list untested edge cases for the applications API, with one test to add.
+- **How it helped:** it summarized what is covered (auth, CRUD, validation, per-user isolation, filters, stats) and flagged the gaps - sorting, empty list, invalid status filter, regex/special search input, maxlength - then wrote a concrete sorting test in the suite's existing style.
+- **What I verified independently:** I grepped the test file and confirmed `?sort=` is never exercised, so the default newest-first ordering really is unverified; I also checked the proposed test uses the same `agent`/`assert` conventions as the existing tests.
+- **Outcome:** a ready-to-add test for default ordering; kept as a follow-up instead of changing the suite at submission time.
 
-- **Problem:** `[describe the real bug you hit - e.g. tests failing because of shared database state between test files]`
-- **How Code0 helped:** `[what it suggested]`
-- **What I verified independently:** `[how you confirmed the fix]`
-- **Outcome:** `[result]`
+### 4. Understanding the dashboard UI
 
-### 4. Building the dashboard UI
+- **Context:** asked Code0 to explain how search, status filter and sorting work in the React client and to suggest a small UI improvement.
+- **How it helped:** it traced the state flow - `searchInput` debounced into `filters`, `filters` mapped to query params in `loadApplications`, two selects bound to status/sort - and proposed a clear (×) button inside the search box.
+- **What I verified independently:** I read `client/src/pages/DashboardPage.jsx` and confirmed the 300 ms debounce (lines 19-24), the param mapping (26-33) and both selects (125-149); I also confirmed the clear button does not exist yet.
+- **Outcome:** clear understanding of the state flow; the UI suggestion is noted as a follow-up, not implemented.
 
-- **Context:** `[what you asked for - e.g. the filter toolbar and stats cards]`
-- **How it helped:** `[what it produced]`
-- **What I verified independently:** `[e.g. checked the Vite build, tried all filters against the API, checked mobile layout]`
-- **Outcome:** `[result]`
+### 5. Reviewing error handling and controller duplication
 
-### 5. Reviewing and refactoring before submission
-
-- **Context:** `[e.g. asked Code0 to review the error handler and the controller duplication]`
-- **How it helped:** `[suggestions]`
-- **What I verified independently:** `[re-ran the test suite, read every diff]`
-- **Outcome:** `[result]`
+- **Context:** asked Code0 to review the error middleware and controllers for duplication or weaknesses and propose a concrete refactor with before/after code.
+- **How it helped:** it spotted the repeated "validate ObjectId → query scoped to the user → throw 404" block in the get/update/delete handlers and proposed a `findOr404` utility with update/delete variants plus a `NotFoundError` class.
+- **What I verified independently:** I counted 3 duplicated blocks, not the 4 it claimed; I noticed its proposal defines `NotFoundError` in two files, which would break `instanceof` matching in the error handler; and I confirmed the existing CastError/ValidationError branches already match its "before" code.
+- **Outcome:** sound direction, but not applied - the duplicate-class issue must be fixed first; noted for future cleanup.
 
 ### What I learned about working with an AI assistant
 
-`[2-3 honest sentences: where it saved time, where it was wrong, how you kept control of the code.]`
+Code0 was fastest at reading a lot of code at once and summarizing it - the request-flow walkthrough and the test-gap list would have taken me much longer on my own. It was not always right: it claimed password validation was missing when it exists, overstated a CSRF risk, miscounted duplicated code and proposed a class defined twice. That is exactly why I kept control: every claim was checked against the code (file and line), and nothing it suggested was merged without the test suite passing.
 
 ---
 
